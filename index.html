@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Collaborative Whiteboard</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: Arial, sans-serif;
+            background-color: #f0f0f0;
+        }
+        #controls {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: white;
+            padding: 10px;
+            border-radius: 5px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+            z-index: 10;
+        }
+        canvas {
+            display: block;
+            background: white;
+            cursor: crosshair;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="controls">
+        <label for="color">Color: </label>
+        <input type="color" id="color" value="#4c754c"> <label for="width"> Width: </label>
+        <input type="range" id="width" min="1" max="20" value="5">
+    </div>
+
+    <canvas id="whiteboard"></canvas>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        // Fallback: If library fails to load, socket becomes null instead of crashing the script
+        const socket = typeof io !== 'undefined' ? io() : null;
+        
+        const canvas = document.getElementById('whiteboard');
+        const ctx = canvas.getContext('2d');
+
+        // Resize canvas to fit the window
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+
+        // Settings variables
+        const colorInput = document.getElementById('color');
+        const widthInput = document.getElementById('width');
+
+        let drawing = false;
+        let current = { x: 0, y: 0 };
+
+        // --- Event Listeners for Drawing ---
+        canvas.addEventListener('mousedown', onMouseDown);
+        canvas.addEventListener('mouseup', onMouseUp);
+        canvas.addEventListener('mouseout', onMouseUp);
+        canvas.addEventListener('mousemove', onMouseMove);
+
+        // Touch support for mobile devices
+        canvas.addEventListener('touchstart', onMouseDown);
+        canvas.addEventListener('touchend', onMouseUp);
+        canvas.addEventListener('touchmove', onMouseMove);
+
+        // --- Socket.IO Event Listener ---
+        if (socket) {
+            socket.on('drawing', onDrawingEvent);
+        } else {
+            console.warn("Socket.IO server not detected. Running in offline/local mode.");
+        }
+
+        window.addEventListener('resize', () => {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        });
+
+        // --- Core Functions ---
+
+        function drawLine(x0, y0, x1, y1, color, emit, width) {
+            ctx.beginPath();
+            ctx.moveTo(x0, y0);
+            ctx.lineTo(x1, y1);
+            ctx.strokeStyle = color;
+            ctx.lineWidth = width;
+            ctx.lineCap = 'round';
+            ctx.stroke();
+            ctx.closePath();
+
+            // Only emit if requested AND the socket connection exists
+            if (!emit || !socket) { return; }
+
+            socket.emit('drawing', {
+                x0: x0,
+                y0: y0,
+                x1: x1,
+                y1: y1,
+                color: color,
+                width: width
+            });
+        }
+
+        function getMousePos(e) {
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            return { x: clientX, y: clientY };
+        }
+
+        function onMouseDown(e) {
+            drawing = true;
+            const pos = getMousePos(e);
+            current.x = pos.x;
+            current.y = pos.y;
+        }
+
+        function onMouseUp(e) {
+            if (!drawing) { return; }
+            drawing = false;
+        }
+
+        function onMouseMove(e) {
+            if (!drawing) { return; }
+            const pos = getMousePos(e);
+            
+            drawLine(current.x, current.y, pos.x, pos.y, colorInput.value, true, widthInput.value);
+            
+            current.x = pos.x;
+            current.y = pos.y;
+        }
+
+        function onDrawingEvent(data) {
+            drawLine(data.x0, data.y0, data.x1, data.y1, data.color, false, data.width);
+        }
+    </script>
+</body>
+</html>
